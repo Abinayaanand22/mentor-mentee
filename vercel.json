@@ -1,0 +1,4 @@
+{
+  "buildCommand": "node scripts/migrate.mjs && next build",
+  "regions": ["sin1"]
+}

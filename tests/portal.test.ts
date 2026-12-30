@@ -1,0 +1,183 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { createServer } from "node:http";
+import { after, before, test } from "node:test";
+
+process.env.DATABASE_URL = process.env.TEST_DATABASE_URL ?? "postgres://portal@127.0.0.1:5433/portal_test";
+delete process.env.ANTHROPIC_API_KEY;
+
+const { pool, one, all } = await import("../src/lib/db");
+const access = await import("../src/lib/access");
+const accounts = await import("../src/lib/accounts");
+const ai = await import("../src/lib/ai");
+const documents = await import("../src/lib/documents");
+const imports = await import("../src/lib/imports");
+const mentees = await import("../src/lib/mentees");
+type User = import("../src/lib/access").User;
+
+const csv = (text: string) => Buffer.from(text);
+const fake: import("../src/lib/ai").Drafter = async (type, facts) => ({ body: `AI ${type} from ${facts.length} facts`, model: "test-model" });
+const hidden = (work: Promise<unknown>) => assert.rejects(work, access.NotFound);
+
+let admin: User, mentorA: User, mentorB: User, hod: User, otherHod: User, arjun: User, divya: User;
+let arjunId: number, divyaId: number, kiranId: number;
+
+const user = async (email: string) => (await one<User>(pool, "select id, name, email, role, department_id, must_change_password from users where email = $1", [email]))!;
+const version = async (doc: number) => (await one<{ draft_version_id: number }>(pool, "select draft_version_id from documents where id = $1", [doc]))!.draft_version_id;
+
+async function importFile(kind: import("../src/lib/imports").ImportKind, content: string) {
+  return imports.applyImport(admin, await imports.uploadImport(admin, kind, "f.csv", csv(content)));
+}
+
+before(async () => {
+  await pool.query("drop schema public cascade; create schema public");
+  execFileSync("node", ["scripts/migrate.mjs"], { env: process.env });
+  execFileSync("node", ["scripts/create-admin.mjs", "Office Admin", "admin@c.edu"], { env: process.env });
+  admin = await user("admin@c.edu");
+  await accounts.addDepartment(admin, "CSE");
+  await accounts.addDepartment(admin, "ECE");
+  const [cse] = await all<{ id: number }>(pool, "select id from departments where name = 'CSE'");
+  await accounts.addBatch(admin, cse.id, "CSE 2023", 7);
+  await importFile("staff", "name,email,role,department\nMeena Rao,a@c.edu,mentor,CSE\nRavi Kumar,b@c.edu,mentor,CSE\nHead One,hod@c.edu,hod,CSE\nHead Two,hod2@c.edu,hod,ECE");
+  await importFile("students", "roll_no,name,email,batch,mentor_email\n23CS001,Arjun Nair,arjun@c.edu,CSE 2023,a@c.edu\n23CS002,Divya Sharma,divya@c.edu,CSE 2023,a@c.edu\n23CS003,Kiran Das,kiran@c.edu,CSE 2023,b@c.edu");
+  [mentorA, mentorB, hod, otherHod, arjun, divya] = await Promise.all(["a@c.edu", "b@c.edu", "hod@c.edu", "hod2@c.edu", "arjun@c.edu", "divya@c.edu"].map(user));
+  [arjunId, divyaId, kiranId] = (await all<{ id: number }>(pool, "select id from mentees order by roll_no")).map((r) => r.id);
+  await importFile("attendance", "roll_no,subject_code,subject_name,semester,month,held,attended\n23CS001,CS701,Compilers,7,2026-08,20,13");
+});
+after(() => pool.end());
+
+test("people only reach the files they are allowed to", async () => {
+  assert.equal((await mentees.openFile(mentorA, arjunId)).access, "mentor");
+  assert.equal((await mentees.openFile(arjun, arjunId)).access, "self");
+  assert.equal((await mentees.openFile(hod, arjunId)).access, "hod");
+  for (const outsider of [mentorB, divya, otherHod, admin]) await hidden(mentees.openFile(outsider, arjunId));
+  assert.deepEqual((await access.listMentees(mentorB)).map((m) => m.roll_no), ["23CS003"]);
+  await hidden(mentees.saveMark(arjun, arjunId, { semester: 7, code: "CS701", subject: "", exam: "Internal 1", score: 50, max: 50 }));
+  await hidden(mentees.addMeeting(mentorA, { held_on: "2026-09-01", kind: "Group", topic: "t", notes: "n", mentees: [arjunId, kiranId], actions: [] }));
+  await hidden(accounts.addDepartment(mentorA, "X"));
+});
+
+test("an unapproved draft never reaches the mentee or head of department", async () => {
+  const { id } = await documents.startRemark(mentorA, arjunId, 7, false, fake);
+  assert.equal((await documents.openDocument(mentorA, id)).draft?.origin, "ai");
+  for (const reader of [arjun, hod, mentorB]) await hidden(documents.openDocument(reader, id));
+  assert.equal((await mentees.loadSemester("self", arjunId, 7)).remark, undefined);
+  await hidden(documents.approve(mentorB, id, await version(id), "x"));
+  await hidden(documents.approve(hod, id, await version(id), "x"));
+
+  const seen = await version(id);
+  await documents.saveDraft(mentorA, id, seen, "Edited text");
+  await assert.rejects(documents.approve(mentorA, id, seen, "stale"), /has changed/);
+  await assert.rejects(documents.approve(mentorA, id, await version(id), "Attended [to be filled]"), /to be filled/);
+  await documents.approve(mentorA, id, await version(id), "Final wording");
+  assert.equal((await documents.openDocument(arjun, id)).approved?.body, "Final wording");
+  assert.equal((await mentees.loadSemester("self", arjunId, 7)).remark?.body, "Final wording");
+
+  await documents.revise(mentorA, id);
+  await documents.saveDraft(mentorA, id, await version(id), "Unapproved rewrite");
+  const view = await documents.openDocument(arjun, id);
+  assert.equal(view.approved?.body, "Final wording");
+  assert.equal(view.draft, undefined);
+  assert.equal(view.versions.length, 0);
+  assert.deepEqual(view.approved?.facts, []);
+});
+
+test("the database itself refuses to change approved text or approve without a record", async () => {
+  await assert.rejects(pool.query("update document_versions set body = 'tampered'"), /cannot be changed/);
+  await assert.rejects(pool.query("delete from approvals"), /cannot be changed/);
+  await assert.rejects(pool.query("update documents set approved_version_id = draft_version_id where draft_version_id is not null"), /foreign key/);
+});
+
+test("circulars go out only after approval and record who read them", async () => {
+  await hidden(documents.startCircular(mentorA, { subject: "s", points: "p", audience: [kiranId] }, false, fake));
+  const { id } = await documents.startCircular(mentorA, { subject: "Project review", points: "Friday", audience: [arjunId, divyaId] }, false, fake);
+  assert.equal((await documents.listCirculars(arjun)).length, 0);
+  await hidden(documents.openDocument(arjun, id));
+  await documents.approve(mentorA, id, await version(id), "Please attend.");
+  assert.equal((await documents.listCirculars(arjun)).length, 1);
+  await documents.openDocument(arjun, id);
+  assert.equal((await documents.openDocument(mentorA, id)).recipients.filter((r) => r.read_at).length, 1);
+  await hidden(documents.openDocument(await user("kiran@c.edu"), id));
+});
+
+test("minutes, action items, and a change of mentor", async () => {
+  const meeting = await mentees.addMeeting(mentorA, { held_on: "2026-09-02", kind: "Individual", topic: "Attendance", notes: "Missed lab classes.", mentees: [arjunId], actions: [{ mentee_id: null, body: "Attend all labs", due_on: "2026-10-01" }] });
+  const { id } = await documents.startMinutes(mentorA, meeting, false, fake);
+  await mentees.addPrivateNote(mentorA, arjunId, "Sensitive");
+  assert.equal((await documents.draftsWaiting(mentorA)).some((d) => d.id === id), true);
+
+  await assert.rejects(accounts.setActive(admin, mentorA.id, false), /still has/);
+  await accounts.assignMentor(admin, [arjunId], mentorB.id);
+  await hidden(mentees.openFile(mentorA, arjunId));
+  await hidden(documents.openDocument(mentorA, id));
+  await hidden(mentees.openMeeting(mentorA, meeting));
+  assert.equal((await documents.draftsWaiting(mentorA)).some((d) => d.id === id), false);
+  await documents.approve(mentorB, id, await version(id), "Minutes text");
+  assert.equal((await mentees.openMeeting(mentorB, meeting)).meeting.notes, "Missed lab classes.");
+  assert.equal((await mentees.privateNotes(mentorB, arjunId)).length, 0);
+  assert.equal((await mentees.menteeActions(arjunId)).length, 1);
+  await accounts.assignMentor(admin, [arjunId], mentorA.id);
+});
+
+test("a bad import row is reported and not saved", async () => {
+  const id = await imports.uploadImport(admin, "attendance", "a.csv", csv("roll_no,subject_code,subject_name,semester,month,held,attended\n23CS002,CS701,Compilers,7,2026-08,20,18\n23CS002,CS701,Compilers,7,2026-09,20,25\n99XX999,CS701,Compilers,7,2026-08,20,18\n23CS002,CS701,Compilers,7,2026-08,20,19"));
+  const preview = await imports.openImport(admin, id);
+  assert.deepEqual(preview.rows.map((r) => Boolean(r.error)), [false, true, true, true]);
+  const done = await imports.applyImport(admin, id);
+  assert.deepEqual([done.saved, done.skipped], [1, 3]);
+  assert.equal((await mentees.loadSemester("mentor", divyaId, 7)).overall, 90);
+  await assert.rejects(imports.applyImport(admin, id), /already been imported/);
+  await assert.rejects(imports.uploadImport(admin, "marks", "m.csv", csv("roll_no\n1")), /Missing/);
+});
+
+test("passwords, lockout and sessions", async () => {
+  const { password } = await accounts.resetPassword(admin, divya.id);
+  const token = await accounts.signIn("DIVYA@c.edu ", password);
+  assert.equal((await accounts.sessionUser(token))?.must_change_password, true);
+  const next = await accounts.changePassword(divya, password, "a-longer-password");
+  assert.equal(await accounts.sessionUser(token), undefined);
+  assert.equal((await accounts.sessionUser(next))?.must_change_password, false);
+  for (let i = 0; i < 5; i++) await assert.rejects(accounts.signIn("divya@c.edu", "wrong"), /not correct/);
+  await assert.rejects(accounts.signIn("divya@c.edu", "a-longer-password"), /Too many/);
+});
+
+test("a batch moves one semester at a time", async () => {
+  const batch = (await one<{ id: number }>(pool, "select id from batches"))!;
+  await accounts.advanceBatch(admin, batch.id, 7);
+  await assert.rejects(accounts.advanceBatch(admin, batch.id, 7), /already moved/);
+});
+
+test("names and numbers are hidden from the AI service and restored in the draft", async () => {
+  let sent = "";
+  const server = createServer((req, res) => {
+    let body = "";
+    req.on("data", (chunk) => (body += chunk));
+    req.on("end", () => {
+      sent = body;
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify({ id: "msg_1", type: "message", role: "assistant", model: "claude-opus-5-6", stop_reason: "end_turn", usage: { input_tokens: 1, output_tokens: 1 }, content: [{ type: "text", text: "[STUDENT_1] met [MENTOR]." }] }));
+    });
+  });
+  await new Promise<void>((done) => server.listen(0, done));
+  process.env.ANTHROPIC_BASE_URL = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  process.env.ANTHROPIC_API_KEY = "test-key";
+  try {
+    const out = await ai.draftWithClaude("minutes", [["Mentor's notes", "Arjun (23CS001), phone 98765 43210, arjun@c.edu, spoke to Meena Rao."]],
+      [{ placeholder: "STUDENT_1", name: "Arjun Nair", others: ["23CS001"] }, { placeholder: "MENTOR", name: "Meena Rao" }]);
+    assert.equal(out.body, "Arjun Nair met Meena Rao.");
+    for (const secret of ["Arjun", "arjun", "23CS001", "98765", "Meena"]) assert.ok(!sent.includes(secret), `${secret} was sent`);
+    assert.equal(JSON.parse(sent).model, "claude-opus-5-6");
+  } finally {
+    server.close();
+    delete process.env.ANTHROPIC_API_KEY;
+    delete process.env.ANTHROPIC_BASE_URL;
+  }
+});
+
+test("without an AI key the mentor still gets a blank draft to write by hand", async () => {
+  const meeting = await mentees.addMeeting(mentorA, { held_on: "2026-09-03", kind: "Individual", topic: "Plan", notes: "n", mentees: [divyaId], actions: [] });
+  const { id, warning } = await documents.startMinutes(mentorA, meeting);
+  assert.match(warning!, /not set up/);
+  assert.equal((await documents.openDocument(mentorA, id)).draft?.origin, "person");
+  assert.deepEqual(documents.unsupportedFigures("1. Attendance 65% and 80%", [["Overall attendance", "65%"]]), [80]);
+});
