@@ -181,3 +181,11 @@ test("without an AI key the mentor still gets a blank draft to write by hand", a
   assert.equal((await documents.openDocument(mentorA, id)).draft?.origin, "person");
   assert.deepEqual(documents.unsupportedFigures("1. Attendance 65% and 80%", [["Overall attendance", "65%"]]), [80]);
 });
+
+test("import headings: title row, common spellings, wrong choice", async () => {
+  const id = await imports.uploadImport(admin, "results", "r.csv", csv("Semester results,,,,\nRoll No.,Sem,SGPA,CGPA,Backlogs\n23CS001,4,7.8,7.6,0"));
+  const { rows } = await imports.openImport(admin, id);
+  assert.deepEqual(rows.map((r) => [r.line, r.error, r.data.roll_no]), [[3, undefined, "23CS001"]]);
+  await assert.rejects(imports.uploadImport(admin, "results", "s.csv", csv("name,email,role,department\nA,a@x.edu,mentor,CSE")), /looks like a Staff file/);
+  await assert.rejects(imports.uploadImport(admin, "results", "x.csv", csv("id,gpa\n1,2")), /Your file has: id, gpa/);
+});

@@ -23,6 +23,35 @@ function cell(value: unknown) {
   return String(value).trim();
 }
 
+// Spellings colleges commonly use, after punctuation and spaces are normalised.
+const ALIASES: Record<string, string> = {
+  rollno: "roll_no", roll_number: "roll_no", register_no: "roll_no", register_number: "roll_no", reg_no: "roll_no",
+  sem: "semester", arrear: "arrears", no_of_arrears: "arrears", backlogs: "arrears",
+  student_name: "name", email_id: "email", mentor_email_id: "mentor_email",
+};
+
+function columnName(header: string) {
+  const name = header.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+  return ALIASES[name] ?? name;
+}
+
+/** Finds the heading row (files often start with a title line) and explains what is wrong if there is none. */
+function findHeader(kind: ImportKind, table: string[][]) {
+  const rows = table.slice(0, 10).map((row) => row.map(columnName));
+  const has = (row: string[], k: ImportKind) => COLUMNS[k].required.every((c) => row.includes(c));
+  const at = rows.findIndex((row) => has(row, kind));
+  if (at >= 0) return { at, names: rows[at] };
+  const label = (k: string) => k[0].toUpperCase() + k.slice(1);
+  // Staff and students share columns with nothing else, so a full match means the wrong choice was made.
+  const other = (Object.keys(COLUMNS) as ImportKind[]).find((k) => rows.some((row) => has(row, k)));
+  if (other) throw new UserError(`This looks like a ${label(other)} file. Choose "${label(other)}" under "What the file contains" and check it again.`);
+  const matches = (row: string[]) => COLUMNS[kind].required.filter((c) => row.includes(c)).length;
+  const best = rows.reduce((a, b, i) => (matches(b) > matches(rows[a]) ? i : a), 0);
+  const missing = COLUMNS[kind].required.filter((c) => !rows[best]?.includes(c));
+  const found = (table[best] ?? []).filter(Boolean).slice(0, 12).join(", ");
+  throw new UserError(`The first row must contain these column names. Missing: ${missing.join(", ")}. Your file has: ${found || "an empty row"}. You chose "${label(kind)}"; the blank templates below have the right headings.`);
+}
+
 async function readRows(filename: string, content: Buffer): Promise<string[][]> {
   try {
     if (/\.xlsx$/i.test(filename)) return (await readSheet(content)).map((row) => row.map(cell));
@@ -37,13 +66,13 @@ export async function uploadImport(user: User, kind: ImportKind, filename: strin
   requireRole(user, "admin");
   const spec = COLUMNS[kind];
   if (!spec) throw new UserError("Choose what the file contains.");
-  const [header = [], ...body] = await readRows(filename, content);
-  const names = header.map((h) => h.toLowerCase().replace(/[\s-]+/g, "_"));
-  const missing = spec.required.filter((c) => !names.includes(c));
-  if (missing.length) throw new UserError(`The first row must contain these column names. Missing: ${missing.join(", ")}.`);
+  const table = await readRows(filename, content);
+  if (!table.length) throw new UserError("The file is empty.");
+  const { at, names } = findHeader(kind, table);
+  const body = table.slice(at + 1);
   const wanted = [...spec.required, ...(spec.optional ?? [])];
   const rows = body
-    .map((values, i) => ({ line: i + 2, data: Object.fromEntries(wanted.map((c) => [c, values[names.indexOf(c)] ?? ""])) }))
+    .map((values, i) => ({ line: at + i + 2, data: Object.fromEntries(wanted.map((c) => [c, values[names.indexOf(c)] ?? ""])) }))
     .filter(({ data }) => Object.values(data).some(Boolean));
   if (!rows.length) throw new UserError("The file has no rows under the column names.");
   if (rows.length > 20_000) throw new UserError("Split the file into parts of at most 20,000 rows.");
