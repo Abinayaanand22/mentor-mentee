@@ -43,7 +43,7 @@ export function Records({ s }: { s: Semester }) {
       <tbody>{s.attendance.map((a) => <tr key={a.code}><td>{a.code} {a.subject}</td><td className="n">{a.held}</td><td className="n">{a.attended}</td><td><Attendance value={a.pct} /></td></tr>)}</tbody></table></div>
       <p className="muted">By month: {s.months.map((m) => `${showMonth(m.month)} ${m.pct}%`).join(", ")}</p></div>}
     {exams.length > 0 && <div className="keep"><h3>Marks</h3><div className="scroll"><table><thead><tr><th>Subject</th>{exams.map((e) => <th key={e} className="n">{e}</th>)}</tr></thead>
-      <tbody>{subjects.map(([code, name]) => <tr key={code}><td>{code} {name}</td>{exams.map((e) => { const m = s.marks.find((x) => x.code === code && x.exam === e); return <td key={e} className="n">{m ? `${m.score}/${m.max_score}` : ""}</td>; })}</tr>)}</tbody></table></div></div>}
+      <tbody>{subjects.map(([code, name]) => <tr key={code}><td>{code} {name}</td>{exams.map((e) => { const m = s.marks.find((x) => x.code === code && x.exam === e); return <td key={e} className="n">{m ? (m.score === null ? "Absent" : `${m.score}/${m.max_score}`) : ""}</td>; })}</tr>)}</tbody></table></div></div>}
   </>);
 }
 

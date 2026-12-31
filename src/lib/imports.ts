@@ -1,6 +1,7 @@
 import { parse } from "csv-parse/sync";
-import { readSheet } from "read-excel-file/node";
+import readWorkbook from "read-excel-file/node";
 import { audit, NotFound, requireRole, UserError, type User } from "./access";
+import { readAnalysis } from "./analysis";
 import { all, one, pool, transaction } from "./db";
 import { hashPassword, temporaryPassword } from "./password";
 
@@ -52,10 +53,11 @@ function findHeader(kind: ImportKind, table: string[][]) {
   throw new UserError(`The first row must contain these column names. Missing: ${missing.join(", ")}. Your file has: ${found || "an empty row"}. You chose "${label(kind)}"; the blank templates below have the right headings.`);
 }
 
-async function readRows(filename: string, content: Buffer): Promise<string[][]> {
+/** Every sheet of an Excel file, or the single table of a CSV file. */
+async function readSheets(filename: string, content: Buffer): Promise<string[][][]> {
   try {
-    if (/\.xlsx$/i.test(filename)) return (await readSheet(content)).map((row) => row.map(cell));
-    if (/\.csv$/i.test(filename)) return (parse(content, { bom: true, relax_column_count: true, skip_empty_lines: false }) as string[][]).map((row) => row.map(cell));
+    if (/\.xlsx$/i.test(filename)) return (await readWorkbook(content)).map((sheet) => sheet.data.map((row) => row.map(cell)));
+    if (/\.csv$/i.test(filename)) return [(parse(content, { bom: true, relax_column_count: true, skip_empty_lines: false }) as string[][]).map((row) => row.map(cell))];
   } catch {
     throw new UserError("This file could not be read. Save it again as .xlsx or .csv and retry.");
   }
@@ -66,14 +68,20 @@ export async function uploadImport(user: User, kind: ImportKind, filename: strin
   requireRole(user, "admin");
   const spec = COLUMNS[kind];
   if (!spec) throw new UserError("Choose what the file contains.");
-  const table = await readRows(filename, content);
-  if (!table.length) throw new UserError("The file is empty.");
-  const { at, names } = findHeader(kind, table);
-  const body = table.slice(at + 1);
-  const wanted = [...spec.required, ...(spec.optional ?? [])];
-  const rows = body
-    .map((values, i) => ({ line: at + i + 2, data: Object.fromEntries(wanted.map((c) => [c, values[names.indexOf(c)] ?? ""])) }))
-    .filter(({ data }) => Object.values(data).some(Boolean));
+  const sheets = await readSheets(filename, content);
+  const table = sheets[0] ?? [];
+  const analysis = readAnalysis(sheets);
+  if (analysis && kind !== "marks") throw new UserError('This is an exam result sheet. Choose "Marks" under "What the file contains" and check it again.');
+  let rows: CheckedRow[];
+  if (analysis) rows = analysis;
+  else {
+    if (!table.length) throw new UserError("The file is empty.");
+    const { at, names } = findHeader(kind, table);
+    const wanted = [...spec.required, ...(spec.optional ?? [])];
+    rows = table.slice(at + 1)
+      .map((values, i) => ({ line: at + i + 2, data: Object.fromEntries(wanted.map((c) => [c, values[names.indexOf(c)] ?? ""])) }))
+      .filter(({ data }) => Object.values(data).some(Boolean));
+  }
   if (!rows.length) throw new UserError("The file has no rows under the column names.");
   if (rows.length > 20_000) throw new UserError("Split the file into parts of at most 20,000 rows.");
   const saved = await one<{ id: number }>(pool, "insert into imports (kind, filename, rows, created_by) values ($1, $2, $3, $4) returning id", [kind, filename, JSON.stringify(rows), user.id]);
@@ -81,6 +89,7 @@ export async function uploadImport(user: User, kind: ImportKind, filename: strin
 }
 
 const lookup = async (sql: string) => new Map((await all<{ key: string; id: number }>(pool, sql)).map((r) => [r.key, r.id]));
+const ABSENT = /^(a|ab|absent)$/i;
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const whole = (value: string, min: number, max: number) => /^\d+$/.test(value) && +value >= min && +value <= max;
 const number = (value: string, min: number, max: number) => /^\d+(\.\d+)?$/.test(value) && +value >= min && +value <= max;
@@ -116,7 +125,7 @@ async function check(kind: ImportKind, rows: CheckedRow[]) {
       if (!whole(r.attended, 0, +r.held)) return "attended must be between 0 and held";
     } else if (kind === "marks") {
       if (!number(r.max, 1, 1000)) return "max must be a number from 1";
-      if (!number(r.score, 0, +r.max)) return "score must be between 0 and max";
+      if (!ABSENT.test(r.score) && !number(r.score, 0, +r.max)) return "score must be between 0 and max, or A for absent";
     } else {
       if (!number(r.sgpa, 0, 10) || !number(r.cgpa, 0, 10)) return "sgpa and cgpa must be between 0 and 10";
       if (!whole(r.arrears, 0, 100)) return "arrears must be a whole number";
@@ -164,7 +173,7 @@ export async function applyImport(user: User, id: number): Promise<{ saved: numb
     if (!(await one(db, "update imports set applied_at = now(), rows = $2 where id = $1 and applied_at is null returning id", [id, JSON.stringify(item.rows)]))) throw new UserError("This file has already been imported.");
     if (isAccounts) await saveAccounts(db, item.kind, accounts);
     else {
-      const data = JSON.stringify(good.map((r) => ({ ...r, roll_no: r.roll_no.toUpperCase(), subject_code: r.subject_code?.toUpperCase() })));
+      const data = JSON.stringify(good.map((r) => ({ ...r, score: ABSENT.test(r.score ?? "") ? null : r.score, roll_no: r.roll_no.toUpperCase(), subject_code: r.subject_code?.toUpperCase() })));
       if (item.kind !== "results") await db.query(`insert into subjects (code, name) select distinct on (subject_code) subject_code, subject_name
         from jsonb_to_recordset($1) as r(subject_code text, subject_name text) on conflict do nothing`, [data]);
       const join = "join mentees m on upper(m.roll_no) = r.roll_no";

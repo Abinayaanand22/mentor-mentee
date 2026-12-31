@@ -189,3 +189,18 @@ test("import headings: title row, common spellings, wrong choice", async () => {
   await assert.rejects(imports.uploadImport(admin, "results", "s.csv", csv("name,email,role,department\nA,a@x.edu,mentor,CSE")), /looks like a Staff file/);
   await assert.rejects(imports.uploadImport(admin, "results", "x.csv", csv("id,gpa\n1,2")), /Your file has: id, gpa/);
 });
+
+test("a result analysis sheet becomes marks, with absentees", async () => {
+  // Made-up data in the layout of a department's combined sheet.
+  const sheet = csv([",DEPARTMENT OF CSE,,,,", ",ACADEMIC YEAR-2026-27,,,IV YEAR  /  VII SEM,", "AT2 RESULT ANALYSIS ,,,,,",
+    "S.no,Register number,Name of the student,AB1001 Maths,AB1002 Physics,NO OF SUB PASS",
+    "1,23CS001,Arjun Nair,A,62,1", "2,99XX001,New Student,40,71,1", ",,,,,", ",Total no.of students appeared for the subject,,1,2,"].join("\n"));
+  await assert.rejects(imports.uploadImport(admin, "results", "r.csv", sheet), /Choose "Marks"/);
+  const id = await imports.uploadImport(admin, "marks", "r.csv", sheet);
+  const { rows } = await imports.openImport(admin, id);
+  assert.equal(rows.length, 4);
+  assert.equal(rows.filter((r) => r.error).length, 2);
+  assert.equal((await imports.applyImport(admin, id)).saved, 2);
+  const saved = await all<{ score: number | null; exam: string; semester: number }>(pool, "select score, exam, semester from marks m join subjects s on s.id = m.subject_id where mentee_id = $1 and s.code like 'AB100%' order by s.code", [arjunId]);
+  assert.deepEqual(saved.map((m) => [m.score, m.exam, m.semester]), [[null, "AT2", 7], [62, "AT2", 7]]);
+});

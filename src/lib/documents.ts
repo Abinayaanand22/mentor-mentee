@@ -38,9 +38,9 @@ async function remarkFacts(menteeId: number, semester: number): Promise<Fact[]> 
     select s.name as subject, round(100.0 * sum(attended) / sum(held), 1) as pct from attendance a join subjects s on s.id = a.subject_id
     where mentee_id = $1 and semester = $2 group by rollup (s.name) order by s.name nulls first`, [menteeId, semester]);
   for (const row of attendance) facts.push([row.subject ? `Attendance in ${row.subject}` : "Overall attendance", `${row.pct}%`]);
-  const marks = await all<{ subject: string; exam: string; score: number; max_score: number }>(pool,
+  const marks = await all<{ subject: string; exam: string; score: number | null; max_score: number }>(pool,
     "select s.name as subject, exam, score, max_score from marks m join subjects s on s.id = m.subject_id where mentee_id = $1 and semester = $2 order by exam, s.name", [menteeId, semester]);
-  for (const row of marks) facts.push([`${row.exam}, ${row.subject}`, `${row.score} out of ${row.max_score}`]);
+  for (const row of marks) facts.push([`${row.exam}, ${row.subject}`, row.score === null ? "absent" : `${row.score} out of ${row.max_score}`]);
   const results = await all<{ semester: number; sgpa: number; cgpa: number; arrears: number }>(pool,
     "select semester, sgpa, cgpa, arrears from semester_results where mentee_id = $1 and semester <= $2 order by semester desc limit 2", [menteeId, semester]);
   for (const row of results) facts.push([`Semester ${row.semester} result`, `SGPA ${row.sgpa}, CGPA ${row.cgpa}, arrears ${row.arrears}`]);

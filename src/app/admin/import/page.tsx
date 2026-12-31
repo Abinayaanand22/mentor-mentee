@@ -18,6 +18,7 @@ export default async function Import() {
           <Field label="File (.xlsx or .csv)"><input name="file" type="file" accept=".xlsx,.csv" required /></Field>
         </div><button>Check file</button>
       </ActionForm></section>
+      <section><h2>Exam result sheets</h2><p>You can upload a department result analysis workbook (.xlsx) as it is. Choose Marks. The portal reads the sheet that has all subjects side by side, takes the semester and exam name from its title, counts marks out of 100 and records A as absent. Students must be imported first.</p></section>
       <section><h2>Column names for the first row</h2>
         {Object.entries(COLUMNS).map(([kind, c]) => {
           const names = [...c.required, ...(c.optional ?? [])];

@@ -10,7 +10,7 @@ export type Semester = {
   semester: number; overall: number | null;
   attendance: { subject: string; code: string; held: number; attended: number; pct: number }[];
   months: { month: string; pct: number }[];
-  marks: { subject: string; code: string; exam: string; score: number; max_score: number }[];
+  marks: { subject: string; code: string; exam: string; score: number | null; max_score: number }[];
   result?: { sgpa: number; cgpa: number; arrears: number };
   meetings: { id: number; held_on: string; kind: string; topic: string; mentor: string; document_id: number | null; approved: boolean }[];
   activities: { id: number; kind: string; title: string; details: string; verified: boolean }[];
