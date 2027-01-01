@@ -47,6 +47,23 @@ export async function signIn(_: Result, form: FormData): Promise<Result> {
   redirect("/");
 }
 
+/** The staff sign-in page: the same accounts, but only mentors and heads of department get in. */
+export async function staffSignIn(_: Result, form: FormData): Promise<Result> {
+  try {
+    const token = await accounts.signIn(text(form, "email"), String(form.get("password") ?? ""));
+    const role = (await accounts.sessionUser(token))?.role;
+    if (role !== "mentor" && role !== "hod") {
+      await accounts.signOut(token);
+      return { error: "This page is for staff. Use the main sign-in page." };
+    }
+    await setSession(token);
+  } catch (error) {
+    if (error instanceof UserError) return { error: error.message };
+    throw error;
+  }
+  redirect("/");
+}
+
 export async function signOut() {
   const token = await currentToken();
   if (token) await accounts.signOut(token);
