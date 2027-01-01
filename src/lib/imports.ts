@@ -14,7 +14,7 @@ const RESIDENCES = ["Day scholar", "Hostel", "Rented accommodation"];
 
 export const COLUMNS: Record<ImportKind, { required: string[]; optional?: string[]; example: string[] }> = {
   staff: { required: ["name", "email", "role", "department"], example: ["Dr. Meena Rao", "meena.rao@college.edu", "mentor", "Computer Science"] },
-  students: { required: ["roll_no", "name", "email", "batch"], optional: ["mentor_email"], example: ["23CS001", "Arjun Nair", "23cs001@college.edu", "CSE 2023-27", "meena.rao@college.edu"] },
+  students: { required: ["roll_no", "name", "batch"], optional: ["email", "mentor_email"], example: ["23CS001", "Arjun Nair", "23cs001@college.edu", "CSE 2023-27", "meena.rao@college.edu"] },
   details: { required: ["roll_no"], optional: DETAILS, example: ["23CS001", "2005-08-14", "9876543210", "12 Lake Road, Salem", "Day scholar", "Suresh Nair", "Father", "9876500000"] },
   attendance: { required: ["roll_no", "subject_code", "subject_name", "semester", "month", "held", "attended"], example: ["23CS001", "CS301", "Operating Systems", "5", "2026-08", "20", "17"] },
   marks: { required: ["roll_no", "subject_code", "subject_name", "semester", "exam", "score", "max"], example: ["23CS001", "CS301", "Operating Systems", "5", "Internal 1", "38", "50"] },
@@ -113,6 +113,8 @@ async function check(kind: ImportKind, rows: CheckedRow[]) {
       data.date_of_birth = data.date_of_birth.replace(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/, (_, d, m, y) => `${y}-${m.padStart(2, "0")}-${d.padStart(2, "0")}`);
       data.residence = RESIDENCES.find((v) => v.toLowerCase() === data.residence.toLowerCase()) ?? data.residence;
     }
+    // Many students have no college email, so the register number becomes the sign-in name.
+    if (kind === "students" && !data.email && data.roll_no) data.email = `${data.roll_no.toLowerCase().replace(/[^a-z0-9]/g, "")}@student.local`;
   }
   const problem = (r: Row): string | undefined => {
     for (const column of COLUMNS[kind].required) if (!r[column]) return `${column} is empty`;
@@ -143,8 +145,8 @@ async function check(kind: ImportKind, rows: CheckedRow[]) {
     if (!whole(r.semester, 1, 8)) return "semester must be 1 to 8";
     if (kind === "attendance") {
       if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(r.month)) return "month must look like 2026-08";
-      if (!whole(r.held, 1, 500)) return "held must be a whole number from 1";
-      if (!whole(r.attended, 0, +r.held)) return "attended must be between 0 and held";
+      if (!number(r.held, 0.5, 500)) return "held must be a number from 0.5";
+      if (!number(r.attended, 0, +r.held)) return "attended must be between 0 and held";
     } else if (kind === "marks") {
       if (!number(r.max, 1, 1000)) return "max must be a number from 1";
       if (!ABSENT.test(r.score) && !number(r.score, 0, +r.max)) return "score must be between 0 and max, or A for absent";
@@ -207,8 +209,8 @@ export async function applyImport(user: User, id: number): Promise<{ saved: numb
         from jsonb_to_recordset($1) as r(subject_code text, subject_name text) on conflict do nothing`, [data]);
       const join = "join mentees m on upper(m.roll_no) = r.roll_no";
       const subject = "join subjects s on s.code = r.subject_code";
-      if (item.kind === "attendance") await db.query(`insert into attendance select m.id, s.id, r.semester, r.month, r.held, r.attended
-        from jsonb_to_recordset($1) as r(roll_no text, subject_code text, semester int, month text, held int, attended int) ${join} ${subject}
+      if (item.kind === "attendance") await db.query(`insert into attendance (mentee_id, subject_id, semester, month, held, attended) select m.id, s.id, r.semester, r.month, r.held, r.attended
+        from jsonb_to_recordset($1) as r(roll_no text, subject_code text, semester int, month text, held numeric, attended numeric) ${join} ${subject}
         on conflict (mentee_id, subject_id, semester, month) do update set held = excluded.held, attended = excluded.attended`, [data]);
       if (item.kind === "marks") await db.query(`insert into marks select m.id, s.id, r.semester, r.exam, r.score, r.max
         from jsonb_to_recordset($1) as r(roll_no text, subject_code text, semester int, exam text, score numeric, max numeric) ${join} ${subject}

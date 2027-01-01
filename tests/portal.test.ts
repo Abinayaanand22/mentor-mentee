@@ -234,3 +234,22 @@ test("a mentor sees only their own mentees who need help, with the reasons", asy
   assert.ok(arjunFlag.reasons.includes("Absent in AT2: AB1001"), arjunFlag.reasons.join("; "));
   await assert.rejects((await import("../src/lib/flags")).needsAttention(admin));
 });
+
+test("mentor reports: day attendance, exam marks with absentees, advice, and no reach beyond own mentees", async () => {
+  const reports = await import("../src/lib/reports");
+  const me = (await reports.myStudents(mentorA)).find((s) => s.id === arjunId)!;
+  const other = (await reports.myStudents(mentorB)).find((s) => !(s.id === arjunId))!;
+  await reports.saveAttendanceSheet(mentorA, "2026-09", "22", [{ mentee: arjunId, held: "", present: "18.5", remarks: "ok" }]);
+  assert.equal((await reports.attendanceRows(mentorA, "2026-09")).find((r) => r.id === arjunId)!.percent, "84.09");
+  await hidden(reports.saveAttendanceSheet(mentorA, "2026-09", "22", [{ mentee: other.id, held: "", present: "1", remarks: "" }]));
+  const semester = reports.semesterOf(me.year, "odd");
+  await reports.saveExamSheet(mentorA, { semester, exam: "AT1", subjects: ["DS", "JAVA", "OS"], rows: [{ mentee: arjunId, marks: ["41", "AB", "80"] }] });
+  const sheet = await reports.examSheet(mentorA, me.year, "odd", "AT1");
+  assert.equal(sheet.students.find((r) => r.id === arjunId)!.failed, "1, 1 AB");
+  await reports.saveResultSheet(mentorA, semester, [{ mentee: arjunId, sgpa: "8.1", cgpa: "7.9", arrears: "0" }]);
+  await reports.addAdvice(mentorA, { mentee: arjunId, noted_on: "2026-09-10", concern: "Low marks", action_taken: "Called parent", advice: "" });
+  assert.equal((await reports.adviceRows(mentorA)).length, 1);
+  assert.equal((await reports.adviceRows(mentorB)).length, 0);
+  const id = await imports.uploadImport(admin, "students", "s.csv", csv("roll_no,name,batch\n811000000001,No Email,CSE 2023"));
+  assert.equal((await imports.openImport(admin, id)).rows[0].data.email, "811000000001@student.local");
+});

@@ -34,7 +34,7 @@ export async function openFile(user: User, menteeId: number) {
 export async function loadSemester(access: FileAccess, menteeId: number, semester: number): Promise<Semester> {
   const key = [menteeId, semester];
   const [attendance, months, overall, marks, result, meetings, activities, remark] = await Promise.all([
-    all<Semester["attendance"][number]>(pool, `select s.name as subject, s.code, sum(held)::int as held, sum(attended)::int as attended, round(100.0 * sum(attended) / sum(held), 1) as pct
+    all<Semester["attendance"][number]>(pool, `select s.name as subject, s.code, sum(held) as held, sum(attended) as attended, round(100.0 * sum(attended) / sum(held), 1) as pct
       from attendance a join subjects s on s.id = a.subject_id where mentee_id = $1 and semester = $2 group by s.id order by s.code`, key),
     all<Semester["months"][number]>(pool, "select month, round(100.0 * sum(attended) / sum(held), 1) as pct from attendance where mentee_id = $1 and semester = $2 group by month order by month", key),
     one<{ pct: number | null }>(pool, "select round(100.0 * sum(attended) / sum(held), 1) as pct from attendance where mentee_id = $1 and semester = $2", key),

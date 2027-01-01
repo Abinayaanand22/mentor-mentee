@@ -7,6 +7,7 @@ import { NotFound, UserError, type User } from "@/lib/access";
 import * as documents from "@/lib/documents";
 import * as imports from "@/lib/imports";
 import * as mentees from "@/lib/mentees";
+import * as reports from "@/lib/reports";
 import { currentToken, requireUser, setSession } from "@/lib/session";
 
 export type Result = { ok?: string; error?: string; credentials?: imports.Credential[] } | null;
@@ -138,6 +139,38 @@ export async function verifyActivity(_: Result, form: FormData) {
 }
 export async function addPrivateNote(_: Result, form: FormData) {
   return run((user) => mentees.addPrivateNote(user, id(form, "mentee"), text(form, "body")));
+}
+
+// ---------- mentor reports ----------
+
+export async function saveAttendanceSheet(_: Result, form: FormData) {
+  return run((user) => reports.saveAttendanceSheet(user, text(form, "month"), text(form, "total"),
+    ids(form, "mentee").map((m) => ({ mentee: m, held: text(form, `held_${m}`), present: text(form, `present_${m}`), remarks: text(form, `remarks_${m}`) }))));
+}
+export async function saveExamSheet(_: Result, form: FormData) {
+  return run((user) => {
+    const subjects = form.getAll("subject").map(String);
+    return reports.saveExamSheet(user, { semester: int(form, "semester"), exam: text(form, "exam"), subjects,
+      rows: ids(form, "mentee").map((m) => ({ mentee: m, marks: subjects.map((_, i) => text(form, `mark_${m}_${i}`)) })) });
+  });
+}
+export async function saveResultSheet(_: Result, form: FormData) {
+  return run((user) => reports.saveResultSheet(user, int(form, "semester"),
+    ids(form, "mentee").map((m) => ({ mentee: m, sgpa: text(form, `sgpa_${m}`), cgpa: text(form, `cgpa_${m}`), arrears: text(form, `arrears_${m}`) }))));
+}
+export async function addReportActivity(_: Result, form: FormData) {
+  return run(async (user) => {
+    const student = (await reports.myStudents(user)).find((s) => s.id === id(form, "mentee"));
+    if (!student) throw new NotFound();
+    const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+    await mentees.addActivity(user, student.id, { semester: reports.semesterOf(student.year, reports.termOfMonth(today.slice(0, 7))), kind: text(form, "kind"), title: text(form, "title"), details: text(form, "details") });
+  });
+}
+export async function addAdvice(_: Result, form: FormData) {
+  return run((user) => reports.addAdvice(user, { mentee: id(form, "mentee"), noted_on: text(form, "noted_on"), concern: text(form, "concern"), action_taken: text(form, "action_taken"), advice: text(form, "advice") }));
+}
+export async function removeAdvice(_: Result, form: FormData) {
+  return run((user) => reports.removeAdvice(user, id(form, "advice")));
 }
 
 // ---------- meetings ----------

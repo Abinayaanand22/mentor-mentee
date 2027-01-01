@@ -83,6 +83,16 @@ summary { cursor: pointer; font-weight: 600; color: var(--book); padding: 10px 0
 .sheet h2 { margin-top: 26px; break-after: avoid; }
 .sheet .sign { margin-top: 56px; }
 .sheet .year { break-before: page; }
+.report { break-after: page; font-size: 14px; }
+.report:last-child { break-after: auto; }
+.report h1 { font-size: 20px; }
+.report header p { margin: 0; font-weight: 600; }
+.report h2 { font-size: 15px; text-align: center; margin-top: 0; }
+.report th, .report td { border: 1px solid #444; padding: 4px 6px; color: var(--ink); }
+.report .sign { font-weight: 600; }
+.report .sign span { display: block; font-weight: 400; }
+.wide { max-width: 297mm; page: wide; }
+@page wide { size: A4 landscape; margin: 12mm; }
 .sheet tr, .sheet .keep { break-inside: avoid; }
 .tools { text-align: center; padding-top: 20px; }
 @media print { body { background: #fff; font-size: 11pt; } .tools { display: none; } .sheet { margin: 0; padding: 0; max-width: none; } @page { size: A4; margin: 16mm; } }

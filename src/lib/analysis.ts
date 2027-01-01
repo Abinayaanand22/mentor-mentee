@@ -24,7 +24,7 @@ export function readAnalysis(sheets: Sheet[]) {
     // Ordinary import files also have roll number and name columns; only a result sheet has this title.
     if (!/RESULT ANALYSIS/i.test(titles)) continue;
     const semester = ROMAN.indexOf(/\b(VIII|VII|VI|V|IV|III|II|I)\s*SEM/i.exec(titles)?.[1].toUpperCase() ?? "") + 1;
-    const exam = /\b([A-Z]+ ?\d)\s+RESULT ANALYSIS/i.exec(titles)?.[1].toUpperCase();
+    const exam = /\b([A-Z]+ ?\d|MODEL(?: EXAM(?:INATION)?)?)\s+RESULT ANALYSIS/i.exec(titles)?.[1].toUpperCase().replace(/^MODEL.*/, "MODEL");
     if (!semester || !exam) throw new UserError('Add the semester (for example "VII SEM") and the exam (for example "AT2 RESULT ANALYSIS") above the column names.');
     // The student list ends where the summary (totals and pass percentages) begins.
     return sheet.slice(at + 1).flatMap((row, i) => !/^[A-Z0-9/-]*\d[A-Z0-9/-]*$/i.test(row[roll] ?? "") || !row[name] ? [] : subjects.flatMap(({ title, column }) => {
