@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { PrintButton } from "@/components/ActionForm";
 import { college, collegeGroup, showDate } from "@/components/ui";
-import { activityRows, adviceRows, attendanceRows, examSheet, myStudents, resultRows, type Student } from "@/lib/reports";
+import { activityRows, adviceRows, attendanceRows, examSheet, mentoringMeetings, myStudents, resultRows, type Student } from "@/lib/reports";
 import { allow, requireUser } from "@/lib/session";
 import { readQuery, type Search } from "../query";
 
@@ -19,7 +19,7 @@ export default async function PrintReport({ searchParams }: { searchParams: Prom
   const department = students[0]?.department ?? "";
 
   const sheet = (title: string, children: ReactNode, key: string | number = 0) => (
-    <article className={q.kind === "attendance" ? "sheet report" : "sheet report wide"} key={key}>
+    <article className={q.kind === "attendance" || q.kind === "circular" ? "sheet report" : "sheet report wide"} key={key}>
       <header>{collegeGroup() && <p>{collegeGroup()}</p>}<h1>{college()}</h1><p>DEPARTMENT OF {department.toUpperCase()}</p></header>
       <h2>{title}</h2>{children}
       <p className="sign">MENTOR<span>{user.name}</span></p>
@@ -55,9 +55,28 @@ export default async function PrintReport({ searchParams }: { searchParams: Prom
   } else if (q.kind === "placement") {
     const rows = await activityRows(user);
     pages = sheet("PLACEMENT AND OTHER ACTIVITIES OF MENTEES", grid(["Semester", "Type", "Activity", "Details"], rows.map((r, i) => row(i + 1, r.student, [r.semester, r.kind, r.title, r.details], r.id))));
-  } else {
+  } else if (q.kind === "advice") {
     const rows = await adviceRows(user);
-    pages = sheet("ACTION TAKEN AND ADVICE GIVEN TO MENTEES", grid(["Date", "Concern", "Action taken", "Advice given"], rows.map((r, i) => row(i + 1, r.student, [showDate(r.noted_on), r.concern, r.action_taken, r.advice], r.id))));
+    pages = sheet("MENTORING RECORD: ACTION TAKEN AND ADVICE GIVEN", grid(["Date", "Concern", "Action taken", "Advice given", "Remarks", "Student signature"],
+      rows.map((r, i) => row(i + 1, r.student, [showDate(r.noted_on), r.concern, r.action_taken, r.advice, r.remarks, <span key="sign" className="signature" />], r.id))));
+  } else {
+    const meetings = await mentoringMeetings(user);
+    const m = meetings.find((x) => x.meeting_date === q.date) ?? meetings[0];
+    const points = (text: string) => <ul>{text.split("\n").filter((line) => line.trim()).map((line, i) => <li key={i}>{line.trim()}</li>)}</ul>;
+    pages = !m ? <p className="tools">Save a circular first.</p> : <>
+      {sheet("CIRCULAR", <>
+        <p className="between"><span>{m.ref && `Ref: ${m.ref}`}</span><span>{dotted(m.circular_date)}</span></p>
+        <p>All mentees are hereby informed that the Mentor-Mentee meeting will be conducted on {dotted(m.meeting_date)}{m.meeting_time && ` at ${m.meeting_time}`}{m.venue && ` in the ${m.venue}`}. All mentees are requested to attend the meeting without fail.</p>
+        <h3>Agenda of the Meeting</h3>{points(m.agenda)}
+        <table><thead><tr><th>S.No.</th><th>Register No.</th><th>Name</th><th>Signature</th></tr></thead><tbody>{students.map((s, i) => [
+          s.year !== students[i - 1]?.year && <tr key={`y${s.year}`}><th colSpan={4}>{YEAR[s.year]} YEAR</th></tr>,
+          row(i + 1, s, [<span key="sign" className="signature" />], s.id)])}</tbody></table>
+        <p>Copy to: The Principal for kind information, To all mentors, Department file</p></>, "circular")}
+      {m.minutes && sheet("MINUTES OF THE MENTOR-MENTEE MEETING", <>
+        <p className="between"><span /><span>{dotted(m.meeting_date)}</span></p>
+        <p>The Mentor-Mentee meeting was conducted in the department to review students' attendance and test performance, and to provide academic guidance.</p>
+        <h3>Agenda of the Meeting</h3>{points(m.agenda)}<h3>Minutes</h3>{points(m.minutes)}</>, "minutes")}
+    </>;
   }
 
   return (<>

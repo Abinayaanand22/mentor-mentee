@@ -9,6 +9,7 @@ import { mentorActions } from "@/lib/mentees";
 import { requireUser } from "@/lib/session";
 import { addBatch, addDepartment, addStaff, advanceBatch, assignMentor, removeBatch, removeDepartment, resetPassword, setActionDone, setActive, startRemark } from "./actions";
 import { MenteeFile } from "./mentees/[id]/file";
+import { KINDS } from "./reports/query";
 
 export default async function Home({ searchParams }: { searchParams: Promise<{ year?: string; q?: string }> }) {
   const user = await requireUser();
@@ -37,7 +38,10 @@ function MenteeTable({ rows, mentor }: { rows: MenteeRow[]; mentor?: boolean }) 
 async function Mentor({ user }: { user: User }) {
   const [mentees, drafts, actions, flags] = await Promise.all([listMentees(user), draftsWaiting(user), mentorActions(user), needsAttention(user)]);
   return (
-    <Page user={user} title="My mentees">
+    <Page user={user} title="Staff portal" lead={`Welcome, ${user.name}.`}>
+      <section><h2>Reports to fill and print</h2>
+        <div className="row">{KINDS.map(([kind, label]) => <Link key={kind} className="button" href={`/reports?kind=${kind}`}>{label}</Link>)}</div>
+      </section>
       <section className={drafts.length ? "panel draft" : undefined}>
         <h2>{drafts.length ? `${drafts.length} ${drafts.length === 1 ? "draft needs" : "drafts need"} your decision` : "No drafts waiting"}</h2>
         {drafts.length ? <ul className="items">{drafts.map((d) => <li key={d.id}><span><Link href={`/documents/${d.id}`}>{d.title}</Link>, {d.about}</span><span>{showDate(d.created_at)}</span></li>)}</ul>

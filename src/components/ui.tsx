@@ -22,7 +22,7 @@ const ROLE = { admin: "Admin", hod: "Head of department", mentor: "Mentor", ment
 const LINKS: Record<User["role"], [string, string][]> = {
   admin: [["/", "People"], ["/admin/import", "Import"]],
   hod: [["/", "Department"]],
-  mentor: [["/", "My mentees"], ["/reports", "Reports"], ["/meetings/new", "New meeting"], ["/circulars", "Circulars"]],
+  mentor: [["/", "Staff portal"], ["/reports", "Reports"], ["/meetings/new", "New meeting"], ["/circulars", "Circulars"]],
   mentee: [["/", "My file"], ["/circulars", "Circulars"]],
 };
 

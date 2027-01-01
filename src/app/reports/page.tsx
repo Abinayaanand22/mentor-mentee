@@ -1,9 +1,9 @@
 import Link from "next/link";
 import { ActionForm } from "@/components/ActionForm";
 import { Empty, Field, Page, showDate } from "@/components/ui";
-import { activityRows, adviceRows, attendanceRows, examSheet, EXAMS, myStudents, resultRows, type Student } from "@/lib/reports";
+import { activityRows, adviceRows, attendanceRows, examSheet, EXAMS, mentoringMeetings, myStudents, resultRows, type Meeting, type Student } from "@/lib/reports";
 import { allow, requireUser } from "@/lib/session";
-import { addAdvice, addReportActivity, removeAdvice, saveAttendanceSheet, saveExamSheet, saveResultSheet } from "../actions";
+import { addAdvice, addReportActivity, removeAdvice, saveAttendanceSheet, saveExamSheet, saveMentoringMeeting, saveResultSheet } from "../actions";
 import { KINDS, readQuery, type Search } from "./query";
 
 export default async function Reports({ searchParams }: { searchParams: Promise<Search> }) {
@@ -14,6 +14,7 @@ export default async function Reports({ searchParams }: { searchParams: Promise<
   const years = [...new Set(students.map((s) => s.year))];
   const year = years.includes(q.year) ? q.year : years[0];
   const print = new URLSearchParams({ kind: q.kind, month: q.month, term: q.term, exam: q.exam });
+  if (q.date) print.set("date", q.date);
   const byYear = q.kind === "exam" || q.kind === "university";
 
   return (
@@ -35,6 +36,7 @@ export default async function Reports({ searchParams }: { searchParams: Promise<
           {q.kind === "university" && <University sheet={await resultRows(user, year, q.term)} />}
           {q.kind === "placement" && <Placement rows={await activityRows(user)} students={students} />}
           {q.kind === "advice" && <Advice rows={await adviceRows(user)} students={students} today={q.today} />}
+          {q.kind === "circular" && <Circular meetings={await mentoringMeetings(user)} date={q.date} today={q.today} />}
           <p><Link className="button" href={`/reports/print?${print}`}>Open the printable report</Link></p>
         </>}
       </section>
@@ -112,10 +114,43 @@ function Advice({ rows, students, today }: { rows: Awaited<ReturnType<typeof adv
       <div className="grid">
         <Field label="Concern"><textarea name="concern" required placeholder="Low marks in AT2" /></Field>
         <Field label="Action taken"><textarea name="action_taken" placeholder="Informed parent, arranged extra class" /></Field>
-        <Field label="Advice given"><textarea name="advice" placeholder="Revise daily and attend all classes" /></Field></div>
+        <Field label="Advice given"><textarea name="advice" placeholder="Revise daily and attend all classes" /></Field>
+        <Field label="Remarks"><textarea name="remarks" placeholder="Improving" /></Field></div>
       <button>Add record</button>
     </ActionForm>
-    {rows.length ? <ul className="items">{rows.map((r) => <li key={r.id}><span>{showDate(r.noted_on)}, {r.student.name}: <strong>{r.concern}</strong>{r.action_taken && <span style={{ display: "block" }}>Action: {r.action_taken}</span>}{r.advice && <span style={{ display: "block" }}>Advice: {r.advice}</span>}</span>
+    {rows.length ? <ul className="items">{rows.map((r) => <li key={r.id}><span>{showDate(r.noted_on)}, {r.student.name}: <strong>{r.concern}</strong>{r.action_taken && <span style={{ display: "block" }}>Action: {r.action_taken}</span>}{r.advice && <span style={{ display: "block" }}>Advice: {r.advice}</span>}{r.remarks && <span style={{ display: "block" }}>Remarks: {r.remarks}</span>}</span>
       <ActionForm action={removeAdvice} confirm="Remove this record?"><input type="hidden" name="advice" value={r.id} /><button className="small quiet">Remove</button></ActionForm></li>)}</ul> : <Empty>Nothing recorded yet.</Empty>}
+  </>);
+}
+
+const AGENDA = [
+  "Discussion on attendance of the students", "Review of AT-2 Test performance", "Guidance for improving academic performance",
+  "Importance of maintaining regular attendance and discipline", "Discussion on students' personal concerns and providing appropriate guidance",
+  "Addressing students' academic concerns and suggestions for improvement",
+].join("\n");
+const MINUTES = [
+  "The meeting started with an interaction between the mentor and the mentees regarding their academic progress.",
+  "The attendance of the students was reviewed and students with low attendance were advised to attend classes regularly and maintain the required attendance percentage.",
+  "The AT-2 test performance of the students was discussed and necessary suggestions were given to improve their performance in the upcoming examinations.",
+  "The mentor emphasized the importance of discipline, punctuality and regular participation in academic activities.",
+  "The mentor listened to the personal concerns of the students and provided appropriate guidance and support.",
+].join("\n");
+
+function Circular({ meetings, date, today }: { meetings: Meeting[]; date: string; today: string }) {
+  const saved = meetings.find((m) => m.meeting_date === date) ?? (date ? undefined : meetings[0]);
+  const m = saved ?? { circular_date: today, meeting_date: date || today, ref: meetings[0]?.ref ?? "", meeting_time: meetings[0]?.meeting_time ?? "", venue: meetings[0]?.venue ?? "", agenda: AGENDA, minutes: MINUTES };
+  return (<>
+    {meetings.length > 0 && <p>Saved meetings: {meetings.map((x) => <Link key={x.meeting_date} href={`/reports?kind=circular&date=${x.meeting_date}`} style={{ marginRight: 12 }}>{showDate(x.meeting_date)}</Link>)}</p>}
+    <ActionForm key={m.meeting_date} action={saveMentoringMeeting}>
+      <div className="grid">
+        <Field label="Circular date"><input name="circular_date" type="date" defaultValue={m.circular_date} required /></Field>
+        <Field label="Meeting date"><input name="meeting_date" type="date" defaultValue={m.meeting_date} required /></Field>
+        <Field label="Time"><input name="meeting_time" defaultValue={m.meeting_time} placeholder="1.10 PM" /></Field>
+        <Field label="Venue"><input name="venue" defaultValue={m.venue} placeholder="RK Block, Super Nova Lab" /></Field>
+        <Field label="Reference number"><input name="ref" defaultValue={m.ref} placeholder="JJCET/CSE/Mentor-Mentee/CIR/2026-27 ODD" /></Field></div>
+      <Field label="Agenda, one point on each line"><textarea name="agenda" defaultValue={m.agenda} required /></Field>
+      <Field label="Minutes, one point on each line"><textarea name="minutes" defaultValue={m.minutes} /></Field>
+      <button>Save circular and minutes</button>
+    </ActionForm>
   </>);
 }

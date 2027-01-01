@@ -146,18 +146,18 @@ export async function activityRows(user: User) {
 
 export async function adviceRows(user: User) {
   const students = await myStudents(user);
-  const rows = await all<{ id: number; mentee_id: number; noted_on: string; concern: string; action_taken: string; advice: string }>(pool,
-    "select id, mentee_id, to_char(noted_on, 'YYYY-MM-DD') as noted_on, concern, action_taken, advice from advice where mentee_id = any($1) order by noted_on, id", [students.map((s) => s.id)]);
+  const rows = await all<{ id: number; mentee_id: number; noted_on: string; concern: string; action_taken: string; advice: string; remarks: string }>(pool,
+    "select id, mentee_id, to_char(noted_on, 'YYYY-MM-DD') as noted_on, concern, action_taken, advice, remarks from advice where mentee_id = any($1) order by noted_on, id", [students.map((s) => s.id)]);
   return students.flatMap((s) => rows.filter((r) => r.mentee_id === s.id).map((r) => ({ ...r, student: s })));
 }
 
-export async function addAdvice(user: User, input: { mentee: number; noted_on: string; concern: string; action_taken: string; advice: string }) {
+export async function addAdvice(user: User, input: { mentee: number; noted_on: string; concern: string; action_taken: string; advice: string; remarks: string }) {
   await requireMentor(user, [input.mentee]);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(input.noted_on)) throw new UserError("Choose the date.");
   if (!input.concern || (!input.action_taken && !input.advice)) throw new UserError("Enter the concern, and the action taken or the advice given.");
   const year = (await myStudents(user)).find((s) => s.id === input.mentee)!.year;
-  await pool.query("insert into advice (mentee_id, mentor_id, semester, noted_on, concern, action_taken, advice) values ($1, $2, $3, $4, $5, $6, $7)",
-    [input.mentee, user.id, semesterOf(year, termOfMonth(input.noted_on.slice(0, 7))), input.noted_on, input.concern, input.action_taken, input.advice]);
+  await pool.query("insert into advice (mentee_id, mentor_id, semester, noted_on, concern, action_taken, advice, remarks) values ($1, $2, $3, $4, $5, $6, $7, $8)",
+    [input.mentee, user.id, semesterOf(year, termOfMonth(input.noted_on.slice(0, 7))), input.noted_on, input.concern, input.action_taken, input.advice, input.remarks]);
 }
 
 export async function removeAdvice(user: User, id: number) {
@@ -165,4 +165,23 @@ export async function removeAdvice(user: User, id: number) {
   if (!row) throw new NotFound();
   await requireMentor(user, [row.mentee_id]);
   await pool.query("delete from advice where id = $1", [id]);
+}
+
+// ---------- mentoring circular and minutes ----------
+
+export type Meeting = { meeting_date: string; circular_date: string; ref: string; meeting_time: string; venue: string; agenda: string; minutes: string };
+
+export async function mentoringMeetings(user: User) {
+  requireRole(user, "mentor");
+  return all<Meeting>(pool, `select to_char(meeting_date, 'YYYY-MM-DD') as meeting_date, to_char(circular_date, 'YYYY-MM-DD') as circular_date, ref, meeting_time, venue, agenda, minutes
+    from mentoring_meetings where mentor_id = $1 order by meeting_date desc`, [user.id]);
+}
+
+export async function saveMentoringMeeting(user: User, input: Meeting) {
+  requireRole(user, "mentor");
+  if (![input.meeting_date, input.circular_date].every((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))) throw new UserError("Choose the circular date and the meeting date.");
+  if (!input.agenda) throw new UserError("Enter the agenda, one point on each line.");
+  await pool.query(`insert into mentoring_meetings (mentor_id, meeting_date, circular_date, ref, meeting_time, venue, agenda, minutes) values ($1, $2, $3, $4, $5, $6, $7, $8)
+    on conflict (mentor_id, meeting_date) do update set circular_date = excluded.circular_date, ref = excluded.ref, meeting_time = excluded.meeting_time, venue = excluded.venue, agenda = excluded.agenda, minutes = excluded.minutes`,
+    [user.id, input.meeting_date, input.circular_date, input.ref, input.meeting_time, input.venue, input.agenda, input.minutes]);
 }

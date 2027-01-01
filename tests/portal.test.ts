@@ -247,7 +247,7 @@ test("mentor reports: day attendance, exam marks with absentees, advice, and no 
   const sheet = await reports.examSheet(mentorA, me.year, "odd", "AT1");
   assert.equal(sheet.students.find((r) => r.id === arjunId)!.failed, "1, 1 AB");
   await reports.saveResultSheet(mentorA, semester, [{ mentee: arjunId, sgpa: "8.1", cgpa: "7.9", arrears: "0" }]);
-  await reports.addAdvice(mentorA, { mentee: arjunId, noted_on: "2026-09-10", concern: "Low marks", action_taken: "Called parent", advice: "" });
+  await reports.addAdvice(mentorA, { mentee: arjunId, noted_on: "2026-09-10", concern: "Low marks", action_taken: "Called parent", advice: "", remarks: "" });
   assert.equal((await reports.adviceRows(mentorA)).length, 1);
   assert.equal((await reports.adviceRows(mentorB)).length, 0);
   const id = await imports.uploadImport(admin, "students", "s.csv", csv("roll_no,name,batch\n811000000001,No Email,CSE 2023"));
@@ -260,4 +260,15 @@ test("the admin can create one staff login, and only the admin", async () => {
   assert.equal((await accounts.signIn(made.email, made.password)).length > 10, true);
   await assert.rejects(accounts.addStaff(admin, { name: "Again", email: made.email, role: "mentor", department }), /already has an account/);
   await hidden(accounts.addStaff(mentorA, { name: "X", email: "x@c.edu", role: "mentor", department }));
+});
+
+test("mentoring circular and minutes belong to the mentor who saved them", async () => {
+  const reports = await import("../src/lib/reports");
+  const meeting = { meeting_date: "2026-10-22", circular_date: "2026-10-21", ref: "R/1", meeting_time: "1.10 PM", venue: "Lab", agenda: "One\nTwo", minutes: "Done" };
+  await reports.saveMentoringMeeting(mentorA, meeting);
+  await reports.saveMentoringMeeting(mentorA, { ...meeting, venue: "Hall" });
+  assert.deepEqual((await reports.mentoringMeetings(mentorA)).map((m) => m.venue), ["Hall"]);
+  assert.equal((await reports.mentoringMeetings(mentorB)).length, 0);
+  await reports.addAdvice(mentorA, { mentee: arjunId, noted_on: "2026-10-22", concern: "c", action_taken: "", advice: "a", remarks: "good" });
+  assert.equal((await reports.adviceRows(mentorA)).at(-1)!.remarks, "good");
 });

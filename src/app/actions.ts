@@ -173,7 +173,11 @@ export async function addReportActivity(_: Result, form: FormData) {
   });
 }
 export async function addAdvice(_: Result, form: FormData) {
-  return run((user) => reports.addAdvice(user, { mentee: id(form, "mentee"), noted_on: text(form, "noted_on"), concern: text(form, "concern"), action_taken: text(form, "action_taken"), advice: text(form, "advice") }));
+  return run((user) => reports.addAdvice(user, { mentee: id(form, "mentee"), noted_on: text(form, "noted_on"), concern: text(form, "concern"), action_taken: text(form, "action_taken"), advice: text(form, "advice"), remarks: text(form, "remarks") }));
+}
+export async function saveMentoringMeeting(_: Result, form: FormData) {
+  return run((user) => reports.saveMentoringMeeting(user, { meeting_date: text(form, "meeting_date"), circular_date: text(form, "circular_date"), ref: text(form, "ref"),
+    meeting_time: text(form, "meeting_time"), venue: text(form, "venue"), agenda: text(form, "agenda"), minutes: text(form, "minutes") }));
 }
 export async function removeAdvice(_: Result, form: FormData) {
   return run((user) => reports.removeAdvice(user, id(form, "advice")));
