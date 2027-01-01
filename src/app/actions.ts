@@ -77,6 +77,12 @@ export async function addBatch(_: Result, form: FormData) {
 export async function advanceBatch(_: Result, form: FormData) {
   return run(async (user) => { await accounts.advanceBatch(user, id(form, "batch"), id(form, "from")); return { ok: "Batch moved." }; });
 }
+export async function removeBatch(_: Result, form: FormData) {
+  return run(async (user) => { await accounts.removeBatch(user, id(form, "batch")); return { ok: "Batch removed." }; });
+}
+export async function removeDepartment(_: Result, form: FormData) {
+  return run(async (user) => { await accounts.removeDepartment(user, id(form, "department")); return { ok: "Department removed." }; });
+}
 export async function assignMentor(_: Result, form: FormData) {
   return run(async (user) => { await accounts.assignMentor(user, ids(form, "mentee"), int(form, "mentor")); return { ok: "Mentor assigned." }; });
 }

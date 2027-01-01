@@ -95,6 +95,21 @@ export async function addBatch(admin: User, departmentId: number, name: string, 
   await audit(admin, "added batch", name);
 }
 
+export async function removeBatch(admin: User, batchId: number) {
+  requireRole(admin, "admin");
+  const gone = await one<{ name: string }>(pool, "delete from batches b where id = $1 and not exists (select 1 from mentees where batch_id = b.id) returning name", [batchId]);
+  if (!gone) throw new UserError("Only a batch with no students can be removed.");
+  await audit(admin, "removed batch", gone.name);
+}
+
+export async function removeDepartment(admin: User, departmentId: number) {
+  requireRole(admin, "admin");
+  const gone = await one<{ name: string }>(pool, `delete from departments d where id = $1
+    and not exists (select 1 from batches where department_id = d.id) and not exists (select 1 from users where department_id = d.id) returning name`, [departmentId]);
+  if (!gone) throw new UserError("Remove its batches first. A department with staff or students cannot be removed.");
+  await audit(admin, "removed department", gone.name);
+}
+
 /** `from` is the semester the admin saw, so pressing the button twice cannot skip one. */
 export async function advanceBatch(admin: User, batchId: number, from: number) {
   requireRole(admin, "admin");

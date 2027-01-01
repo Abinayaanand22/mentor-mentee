@@ -6,7 +6,7 @@ import { all, pool } from "@/lib/db";
 import { draftsWaiting } from "@/lib/documents";
 import { mentorActions } from "@/lib/mentees";
 import { requireUser } from "@/lib/session";
-import { addBatch, addDepartment, advanceBatch, assignMentor, resetPassword, setActionDone, setActive } from "./actions";
+import { addBatch, addDepartment, advanceBatch, assignMentor, removeBatch, removeDepartment, resetPassword, setActionDone, setActive } from "./actions";
 import { MenteeFile } from "./mentees/[id]/file";
 
 export default async function Home({ searchParams }: { searchParams: Promise<{ year?: string; q?: string }> }) {
@@ -104,7 +104,11 @@ async function Admin({ user, q }: { user: User; q: string }) {
         {batches.length > 0 && <ul className="items">{batches.map((b) => (
           <li key={b.id}><span><strong>{b.name}</strong>, {b.department}, {b.n} students, {b.graduated ? "graduated" : `semester ${b.semester}`}</span>
             {!b.graduated && <ActionForm action={advanceBatch} confirm={`Move ${b.name} ${b.semester === 8 ? "to graduated" : `to semester ${b.semester + 1}`}? This cannot be undone here.`}><input type="hidden" name="batch" value={b.id} /><input type="hidden" name="from" value={b.semester} />
-              <button className="small quiet">{b.semester === 8 ? "Mark as graduated" : `Move to semester ${b.semester + 1}`}</button></ActionForm>}</li>))}</ul>}
+              <button className="small quiet">{b.semester === 8 ? "Mark as graduated" : `Move to semester ${b.semester + 1}`}</button></ActionForm>}
+            {b.n === 0 && <ActionForm action={removeBatch} confirm={`Remove the batch ${b.name}?`}><input type="hidden" name="batch" value={b.id} /><button className="small quiet">Remove</button></ActionForm>}</li>))}</ul>}
+        {departments.length > 0 && <><h3>Departments</h3><ul className="items">{departments.map((d) => (
+          <li key={d.id}><span>{d.name}</span>
+            {!batches.some((b) => b.department === d.name) && <ActionForm action={removeDepartment} confirm={`Remove the department ${d.name}?`}><input type="hidden" name="department" value={d.id} /><button className="small quiet">Remove</button></ActionForm>}</li>))}</ul></>}
         <div className="two" style={{ marginTop: 20 }}>
           <div><h3>Add a department</h3><ActionForm action={addDepartment} clear><Field label="Name"><input name="name" required /></Field><button>Add department</button></ActionForm></div>
           <div><h3>Add a batch</h3>{departments.length ? <ActionForm action={addBatch} clear><div className="grid">

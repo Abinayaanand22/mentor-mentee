@@ -16,7 +16,7 @@ const department = await insert("insert into departments (name) values ($1)", ["
 await account("Sample Admin", "admin@sample.test", "admin", null);
 await account("Sample HOD", "hod@sample.test", "hod", department);
 const mentors = [await account("Meena Rao", "meena@sample.test", "mentor", department), await account("Ravi Kumar", "ravi@sample.test", "mentor", department)];
-const batch = await insert("insert into batches (department_id, name, semester) values ($1,'CSE 2023-27',7)", [department]);
+const batch = await insert("insert into batches (department_id, name, semester) values ($1,'Sample CSE 2023-27',7)", [department]);
 const subjects = [await insert("insert into subjects (code, name) values ($1,$2)", ["CS101", "Core Subject A"]), await insert("insert into subjects (code, name) values ($1,$2)", ["CS102", "Core Subject B"])];
 
 const students = ["Arjun Nair", "Divya Sharma", "Kiran Das", "Fathima Noor", "Vikram Singh", "Sneha Iyer"];

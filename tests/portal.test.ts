@@ -204,3 +204,14 @@ test("a result analysis sheet becomes marks, with absentees", async () => {
   const saved = await all<{ score: number | null; exam: string; semester: number }>(pool, "select score, exam, semester from marks m join subjects s on s.id = m.subject_id where mentee_id = $1 and s.code like 'AB100%' order by s.code", [arjunId]);
   assert.deepEqual(saved.map((m) => [m.score, m.exam, m.semester]), [[null, "AT2", 7], [62, "AT2", 7]]);
 });
+
+test("the starting departments have a batch for each year, and only empty ones can be removed", async () => {
+  const seeded = await all<{ semester: number }>(pool, "select b.semester from batches b join departments d on d.id = b.department_id where d.name = 'Civil Engineering' order by semester");
+  assert.deepEqual(seeded.map((b) => b.semester), [1, 3, 5, 7]);
+  const civil = (await one<{ id: number }>(pool, "select id from departments where name = 'Civil Engineering'"))!.id;
+  await assert.rejects(accounts.removeDepartment(admin, civil), /batches first/);
+  for (const b of await all<{ id: number }>(pool, "select id from batches where department_id = $1", [civil])) await accounts.removeBatch(admin, b.id);
+  await accounts.removeDepartment(admin, civil);
+  const used = (await one<{ batch_id: number }>(pool, "select batch_id from mentees where id = $1", [arjunId]))!.batch_id;
+  await assert.rejects(accounts.removeBatch(admin, used), /no students/);
+});
