@@ -215,3 +215,13 @@ test("the starting departments have a batch for each year, and only empty ones c
   const used = (await one<{ batch_id: number }>(pool, "select batch_id from mentees where id = $1", [arjunId]))!.batch_id;
   await assert.rejects(accounts.removeBatch(admin, used), /no students/);
 });
+
+test("personal details import keeps blanks, reads Indian dates and needs checking again", async () => {
+  await pool.query("update mentees set address = 'Old address' where id = $1", [arjunId]);
+  const id = await imports.uploadImport(admin, "details", "d.csv", csv("roll_no,date_of_birth,phone,address,residence\n23CS001,14-08-2005,9876543210,,hostel\n23CS002,31-02-2005,,,"));
+  const { rows } = await imports.openImport(admin, id);
+  assert.deepEqual(rows.map((r) => !!r.error), [false, true]);
+  await imports.applyImport(admin, id);
+  const saved = await one<Record<string, unknown>>(pool, "select to_char(date_of_birth, 'YYYY-MM-DD') as dob, phone, address, residence, verified_by from mentees where id = $1", [arjunId]);
+  assert.deepEqual(saved, { dob: "2005-08-14", phone: "9876543210", address: "Old address", residence: "Hostel", verified_by: null });
+});

@@ -5,13 +5,17 @@ import { readAnalysis } from "./analysis";
 import { all, one, pool, transaction } from "./db";
 import { hashPassword, temporaryPassword } from "./password";
 
-export type ImportKind = "students" | "staff" | "attendance" | "marks" | "results";
+export type ImportKind = "students" | "staff" | "details" | "attendance" | "marks" | "results";
 type Row = Record<string, string>;
 export type CheckedRow = { line: number; data: Row; error?: string };
+
+const DETAILS = ["date_of_birth", "phone", "address", "residence", "guardian_name", "guardian_relation", "guardian_phone"];
+const RESIDENCES = ["Day scholar", "Hostel", "Rented accommodation"];
 
 export const COLUMNS: Record<ImportKind, { required: string[]; optional?: string[]; example: string[] }> = {
   staff: { required: ["name", "email", "role", "department"], example: ["Dr. Meena Rao", "meena.rao@college.edu", "mentor", "Computer Science"] },
   students: { required: ["roll_no", "name", "email", "batch"], optional: ["mentor_email"], example: ["23CS001", "Arjun Nair", "23cs001@college.edu", "CSE 2023-27", "meena.rao@college.edu"] },
+  details: { required: ["roll_no"], optional: DETAILS, example: ["23CS001", "2005-08-14", "9876543210", "12 Lake Road, Salem", "Day scholar", "Suresh Nair", "Father", "9876500000"] },
   attendance: { required: ["roll_no", "subject_code", "subject_name", "semester", "month", "held", "attended"], example: ["23CS001", "CS301", "Operating Systems", "5", "2026-08", "20", "17"] },
   marks: { required: ["roll_no", "subject_code", "subject_name", "semester", "exam", "score", "max"], example: ["23CS001", "CS301", "Operating Systems", "5", "Internal 1", "38", "50"] },
   results: { required: ["roll_no", "semester", "sgpa", "cgpa", "arrears"], example: ["23CS001", "4", "7.8", "7.6", "0"] },
@@ -19,8 +23,8 @@ export const COLUMNS: Record<ImportKind, { required: string[]; optional?: string
 
 function cell(value: unknown) {
   if (value === null || value === undefined) return "";
-  // Excel turns 2026-08 into a date; the month column only needs the year and month.
-  if (value instanceof Date) return value.toISOString().slice(0, 7);
+  // Excel stores dates (and turns 2026-08 into one); the month column later drops the day.
+  if (value instanceof Date) return value.toISOString().slice(0, 10);
   return String(value).trim();
 }
 
@@ -39,7 +43,8 @@ function columnName(header: string) {
 /** Finds the heading row (files often start with a title line) and explains what is wrong if there is none. */
 function findHeader(kind: ImportKind, table: string[][]) {
   const rows = table.slice(0, 10).map((row) => row.map(columnName));
-  const has = (row: string[], k: ImportKind) => COLUMNS[k].required.every((c) => row.includes(c));
+  // Roll number alone says nothing, so a details file also needs at least one personal detail column.
+  const has = (row: string[], k: ImportKind) => COLUMNS[k].required.every((c) => row.includes(c)) && (k !== "details" || DETAILS.some((c) => row.includes(c)));
   const at = rows.findIndex((row) => has(row, kind));
   if (at >= 0) return { at, names: rows[at] };
   const label = (k: string) => k[0].toUpperCase() + k.slice(1);
@@ -49,6 +54,7 @@ function findHeader(kind: ImportKind, table: string[][]) {
   const matches = (row: string[]) => COLUMNS[kind].required.filter((c) => row.includes(c)).length;
   const best = rows.reduce((a, b, i) => (matches(b) > matches(rows[a]) ? i : a), 0);
   const missing = COLUMNS[kind].required.filter((c) => !rows[best]?.includes(c));
+  if (!missing.length) missing.push(`at least one of ${DETAILS.join(", ")}`);
   const found = (table[best] ?? []).filter(Boolean).slice(0, 12).join(", ");
   throw new UserError(`The first row must contain these column names. Missing: ${missing.join(", ")}. Your file has: ${found || "an empty row"}. You chose "${label(kind)}"; the blank templates below have the right headings.`);
 }
@@ -100,6 +106,14 @@ async function check(kind: ImportKind, rows: CheckedRow[]) {
     lookup("select email as key, id from users where role = 'mentor' and active"), lookup("select lower(name) as key, id from departments"),
   ]);
   const seen = new Map<string, number>();
+  // Dates and months are tidied before checking, so the preview shows what will be saved.
+  for (const { data } of rows) {
+    if (kind === "attendance") data.month = data.month.replace(/^(\d{4}-\d{2})-\d{2}$/, "$1");
+    if (kind === "details") {
+      data.date_of_birth = data.date_of_birth.replace(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/, (_, d, m, y) => `${y}-${m.padStart(2, "0")}-${d.padStart(2, "0")}`);
+      data.residence = RESIDENCES.find((v) => v.toLowerCase() === data.residence.toLowerCase()) ?? data.residence;
+    }
+  }
   const problem = (r: Row): string | undefined => {
     for (const column of COLUMNS[kind].required) if (!r[column]) return `${column} is empty`;
     if (kind === "staff" || kind === "students") {
@@ -118,6 +132,14 @@ async function check(kind: ImportKind, rows: CheckedRow[]) {
       return;
     }
     if (!mentees.has(r.roll_no.toUpperCase())) return `no student has roll number ${r.roll_no}`;
+    if (kind === "details") {
+      if (!DETAILS.some((c) => r[c])) return "no details filled in";
+      const day = new Date(`${r.date_of_birth}T00:00:00Z`);
+      if (r.date_of_birth && (!/^\d{4}-\d{2}-\d{2}$/.test(r.date_of_birth) || Number.isNaN(+day) || day.toISOString().slice(0, 10) !== r.date_of_birth)) return "date of birth must look like 14-08-2005";
+      for (const c of ["phone", "guardian_phone"]) if (r[c] && !/^\+?[\d\s-]{10,16}$/.test(r[c])) return `${c} needs at least 10 digits`;
+      if (r.residence && !RESIDENCES.includes(r.residence)) return `residence must be ${RESIDENCES.join(", ")}`;
+      return;
+    }
     if (!whole(r.semester, 1, 8)) return "semester must be 1 to 8";
     if (kind === "attendance") {
       if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(r.month)) return "month must look like 2026-08";
@@ -132,7 +154,7 @@ async function check(kind: ImportKind, rows: CheckedRow[]) {
     }
   };
   const keys = (r: Row) =>
-    kind === "staff" ? [r.email] : kind === "students" ? [r.email, `roll ${r.roll_no}`]
+    kind === "staff" ? [r.email] : kind === "students" ? [r.email, `roll ${r.roll_no}`] : kind === "details" ? [r.roll_no]
       : [[r.roll_no, r.semester, r.subject_code, r.month, r.exam].join("|")];
   return rows.map(({ line, data }): CheckedRow => {
     let error = problem(data);
@@ -172,6 +194,13 @@ export async function applyImport(user: User, id: number): Promise<{ saved: numb
     // Claiming the import first stops two clicks from applying it twice.
     if (!(await one(db, "update imports set applied_at = now(), rows = $2 where id = $1 and applied_at is null returning id", [id, JSON.stringify(item.rows)]))) throw new UserError("This file has already been imported.");
     if (isAccounts) await saveAccounts(db, item.kind, accounts);
+    else if (item.kind === "details") {
+      // Blank cells keep what is already on file. The mentor has to check imported details again.
+      const set = DETAILS.map((c) => c === "date_of_birth" ? `${c} = coalesce(nullif(r.${c}, '')::date, m.${c})` : `${c} = coalesce(nullif(r.${c}, ''), m.${c})`).join(", ");
+      await db.query(`update mentees m set ${set}, verified_by = null, verified_at = null
+        from jsonb_to_recordset($1) as r(roll_no text, ${DETAILS.map((c) => `${c} text`).join(", ")}) where upper(m.roll_no) = r.roll_no`,
+      [JSON.stringify(good.map((r) => ({ ...r, roll_no: r.roll_no.toUpperCase() })))]);
+    }
     else {
       const data = JSON.stringify(good.map((r) => ({ ...r, score: ABSENT.test(r.score ?? "") ? null : r.score, roll_no: r.roll_no.toUpperCase(), subject_code: r.subject_code?.toUpperCase() })));
       if (item.kind !== "results") await db.query(`insert into subjects (code, name) select distinct on (subject_code) subject_code, subject_name
