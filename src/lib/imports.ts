@@ -32,7 +32,7 @@ function cell(value: unknown) {
 const ALIASES: Record<string, string> = {
   rollno: "roll_no", roll_number: "roll_no", register_no: "roll_no", register_number: "roll_no", reg_no: "roll_no",
   sem: "semester", arrear: "arrears", no_of_arrears: "arrears", backlogs: "arrears",
-  student_name: "name", email_id: "email", mentor_email_id: "mentor_email",
+  student_name: "name", email_id: "email", mentor_email_id: "mentor_email", mentor: "mentor_email", mentor_name: "mentor_email",
 };
 
 function columnName(header: string) {
@@ -105,6 +105,17 @@ async function check(kind: ImportKind, rows: CheckedRow[]) {
     lookup("select upper(roll_no) as key, id from mentees"), lookup("select email as key, id from users"), lookup("select lower(name) as key, id from batches where not graduated"),
     lookup("select email as key, id from users where role = 'mentor' and active"), lookup("select lower(name) as key, id from departments"),
   ]);
+  // A mentor can be named instead of typing their email, when only one mentor matches.
+  if (kind === "students") {
+    const staff = await all<{ name: string; email: string }>(pool, "select lower(name) as name, email from users where role = 'mentor' and active");
+    for (const { data } of rows) {
+      const wanted = data.mentor_email?.toLowerCase();
+      if (!wanted || wanted.includes("@")) continue;
+      const exact = staff.filter((s) => s.name === wanted);
+      const found = exact.length ? exact : staff.filter((s) => s.name.startsWith(`${wanted} `));
+      if (found.length === 1) data.mentor_email = found[0].email;
+    }
+  }
   const seen = new Map<string, number>();
   // Dates and months are tidied before checking, so the preview shows what will be saved.
   for (const { data } of rows) {
@@ -118,6 +129,10 @@ async function check(kind: ImportKind, rows: CheckedRow[]) {
   }
   const problem = (r: Row): string | undefined => {
     for (const column of COLUMNS[kind].required) if (!r[column]) return `${column} is empty`;
+    // A student who is already in the portal is only given the mentor named in the row.
+    const existing = kind === "students" && mentees.has(r.roll_no.toUpperCase());
+    if (existing && !r.mentor_email) return `roll number ${r.roll_no} already exists`;
+    if (existing) return mentors.has(r.mentor_email.toLowerCase()) ? undefined : `there is no single active mentor "${r.mentor_email}"`;
     if (kind === "staff" || kind === "students") {
       if (!EMAIL.test(r.email)) return `"${r.email}" is not an email address`;
       if (emails.has(r.email.toLowerCase())) return `${r.email} already has an account`;
@@ -128,9 +143,8 @@ async function check(kind: ImportKind, rows: CheckedRow[]) {
       return;
     }
     if (kind === "students") {
-      if (mentees.has(r.roll_no.toUpperCase())) return `roll number ${r.roll_no} already exists`;
       if (!batches.has(r.batch.toLowerCase())) return `there is no current batch called "${r.batch}"`;
-      if (r.mentor_email && !mentors.has(r.mentor_email.toLowerCase())) return `no active mentor has the email ${r.mentor_email}`;
+      if (r.mentor_email && !mentors.has(r.mentor_email.toLowerCase())) return `there is no single active mentor "${r.mentor_email}". Add them under People first`;
       return;
     }
     if (!mentees.has(r.roll_no.toUpperCase())) return `no student has roll number ${r.roll_no}`;
@@ -188,14 +202,25 @@ export async function applyImport(user: User, id: number): Promise<{ saved: numb
   const good = item.rows.filter((r) => !r.error).map((r) => r.data);
   if (!good.length) throw new UserError("There are no valid rows to import.");
   const isAccounts = item.kind === "staff" || item.kind === "students";
-  const accounts = isAccounts ? await Promise.all(good.map(async (r) => {
+  const present = item.kind === "students" ? await lookup("select upper(roll_no) as key, id from mentees") : new Map<string, number>();
+  const fresh = good.filter((r) => !present.has(r.roll_no?.toUpperCase()));
+  const accounts = isAccounts ? await Promise.all(fresh.map(async (r) => {
     const password = temporaryPassword();
     return { ...r, email: r.email.toLowerCase(), password, hash: await hashPassword(password) } as Row;
   })) : [];
   await transaction(async (db) => {
     // Claiming the import first stops two clicks from applying it twice.
     if (!(await one(db, "update imports set applied_at = now(), rows = $2 where id = $1 and applied_at is null returning id", [id, JSON.stringify(item.rows)]))) throw new UserError("This file has already been imported.");
-    if (isAccounts) await saveAccounts(db, item.kind, accounts);
+    if (isAccounts) {
+      await saveAccounts(db, item.kind, accounts);
+      for (const r of good.filter((g) => present.has(g.roll_no?.toUpperCase()))) {
+        const key = [present.get(r.roll_no.toUpperCase()), r.mentor_email.toLowerCase()];
+        const mentor = "(select id from users where email = $2)";
+        await db.query(`update mentor_assignments set end_date = current_date where mentee_id = $1 and end_date is null and mentor_id <> ${mentor}`, key);
+        await db.query(`insert into mentor_assignments (mentee_id, mentor_id) select $1, ${mentor}
+          where not exists (select 1 from mentor_assignments where mentee_id = $1 and end_date is null)`, key);
+      }
+    }
     else if (item.kind === "details") {
       // Blank cells keep what is already on file. The mentor has to check imported details again.
       const set = DETAILS.map((c) => c === "date_of_birth" ? `${c} = coalesce(nullif(r.${c}, '')::date, m.${c})` : `${c} = coalesce(nullif(r.${c}, ''), m.${c})`).join(", ");

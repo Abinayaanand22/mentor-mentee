@@ -272,3 +272,14 @@ test("mentoring circular and minutes belong to the mentor who saved them", async
   await reports.addAdvice(mentorA, { mentee: arjunId, noted_on: "2026-10-22", concern: "c", action_taken: "", advice: "a", remarks: "good" });
   assert.equal((await reports.adviceRows(mentorA)).at(-1)!.remarks, "good");
 });
+
+test("a student list can name the mentor, including for students already in the portal", async () => {
+  const department = mentorA.department_id!;
+  await accounts.addStaff(admin, { name: "Abinaya Anand", email: "abi@c.edu", role: "mentor", department });
+  const file = "roll_no,name,batch,mentor\n23CS001,Arjun Nair,CSE 2023,Abinaya\n822000000001,Fresh One,CSE 2023,Abinaya\n23CS002,Divya,CSE 2023,Nobody";
+  const id = await imports.uploadImport(admin, "students", "n.csv", csv(file));
+  assert.deepEqual((await imports.openImport(admin, id)).rows.map((r) => !!r.error), [false, false, true]);
+  const done = await imports.applyImport(admin, id);
+  assert.deepEqual([done.saved, done.credentials.length], [2, 1]);
+  assert.equal((await access.listMentees(await user("abi@c.edu"))).length, 2);
+});
