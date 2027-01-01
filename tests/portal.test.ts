@@ -225,3 +225,12 @@ test("personal details import keeps blanks, reads Indian dates and needs checkin
   const saved = await one<Record<string, unknown>>(pool, "select to_char(date_of_birth, 'YYYY-MM-DD') as dob, phone, address, residence, verified_by from mentees where id = $1", [arjunId]);
   assert.deepEqual(saved, { dob: "2005-08-14", phone: "9876543210", address: "Old address", residence: "Hostel", verified_by: null });
 });
+
+test("a mentor sees only their own mentees who need help, with the reasons", async () => {
+  const flags = await (await import("../src/lib/flags")).needsAttention(mentorA);
+  const own = await access.listMentees(mentorA);
+  assert.ok(flags.every((f) => own.some((m) => m.id === f.id)));
+  const arjunFlag = flags.find((f) => f.id === arjunId)!;
+  assert.ok(arjunFlag.reasons.includes("Absent in AT2: AB1001"), arjunFlag.reasons.join("; "));
+  await assert.rejects((await import("../src/lib/flags")).needsAttention(admin));
+});

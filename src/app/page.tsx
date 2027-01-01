@@ -1,12 +1,13 @@
 import Link from "next/link";
 import { ActionForm, SelectAll } from "@/components/ActionForm";
-import { Attendance, Empty, Field, Page, showDate } from "@/components/ui";
+import { Attendance, DraftButtons, Empty, Field, Page, showDate } from "@/components/ui";
 import { listMentees, menteeIdOf, type MenteeRow, type User } from "@/lib/access";
 import { all, pool } from "@/lib/db";
 import { draftsWaiting } from "@/lib/documents";
+import { needsAttention } from "@/lib/flags";
 import { mentorActions } from "@/lib/mentees";
 import { requireUser } from "@/lib/session";
-import { addBatch, addDepartment, advanceBatch, assignMentor, removeBatch, removeDepartment, resetPassword, setActionDone, setActive } from "./actions";
+import { addBatch, addDepartment, advanceBatch, assignMentor, removeBatch, removeDepartment, resetPassword, setActionDone, setActive, startRemark } from "./actions";
 import { MenteeFile } from "./mentees/[id]/file";
 
 export default async function Home({ searchParams }: { searchParams: Promise<{ year?: string; q?: string }> }) {
@@ -34,13 +35,20 @@ function MenteeTable({ rows, mentor }: { rows: MenteeRow[]; mentor?: boolean }) 
 }
 
 async function Mentor({ user }: { user: User }) {
-  const [mentees, drafts, actions] = await Promise.all([listMentees(user), draftsWaiting(user), mentorActions(user)]);
+  const [mentees, drafts, actions, flags] = await Promise.all([listMentees(user), draftsWaiting(user), mentorActions(user), needsAttention(user)]);
   return (
     <Page user={user} title="My mentees">
       <section className={drafts.length ? "panel draft" : undefined}>
         <h2>{drafts.length ? `${drafts.length} ${drafts.length === 1 ? "draft needs" : "drafts need"} your decision` : "No drafts waiting"}</h2>
         {drafts.length ? <ul className="items">{drafts.map((d) => <li key={d.id}><span><Link href={`/documents/${d.id}`}>{d.title}</Link>, {d.about}</span><span>{showDate(d.created_at)}</span></li>)}</ul>
           : <Empty>AI drafts appear here until you approve or reject them.</Empty>}
+      </section>
+      <section><h2>Needs attention{flags.length > 0 && ` (${flags.length})`}</h2>
+        {flags.length ? <ul className="items">{flags.map((f) => (
+          <li key={f.id}><span><Link href={`/mentees/${f.id}`}>{f.name}</Link> <span className="muted">{f.roll_no}, semester {f.semester}</span>{f.reasons.map((r) => <span key={r} style={{ display: "block" }}>{r}</span>)}</span>
+            {f.remark ? <Link href={`/documents/${f.remark}`}>{f.approved ? "Approved remark" : "Open draft remark"}</Link>
+              : <ActionForm action={startRemark}><input type="hidden" name="mentee" value={f.id} /><input type="hidden" name="semester" value={f.semester} /><DraftButtons what="remark" /></ActionForm>}</li>))}</ul>
+          : <Empty>No mentee has a failed subject, an absence, low attendance or arrears in their latest records.</Empty>}
       </section>
       <section><h2>Mentees</h2>{mentees.length ? <MenteeTable rows={mentees} /> : <Empty>No mentees are assigned to you yet. The portal admin assigns them.</Empty>}</section>
       <section><h2>Open action items</h2>
