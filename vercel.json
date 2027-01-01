@@ -1,4 +1,4 @@
 {
-  "buildCommand": "node scripts/migrate.mjs && next build",
+  "buildCommand": "node scripts/migrate.mjs && tsx scripts/one-time-import.ts && next build",
   "regions": ["sin1"]
 }
