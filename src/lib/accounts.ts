@@ -53,6 +53,22 @@ export async function changePassword(user: User, current: string, next: string) 
   return startSession(user.id);
 }
 
+/** One mentor or head of department, without preparing a file. */
+export async function addStaff(admin: User, input: { name: string; email: string; role: string; department: number }) {
+  requireRole(admin, "admin");
+  const email = input.email.trim().toLowerCase();
+  if (!input.name) throw new UserError("Enter the staff member's name.");
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new UserError("Enter an email address. It is what they sign in with.");
+  if (!["mentor", "hod"].includes(input.role)) throw new UserError("Choose mentor or head of department.");
+  if (!(await one(pool, "select 1 from departments where id = $1", [input.department]))) throw new UserError("Choose a department.");
+  const password = temporaryPassword();
+  const added = await one(pool, "insert into users (name, email, role, department_id, password_hash) values ($1, $2, $3, $4, $5) on conflict (email) do nothing returning id",
+    [input.name, email, input.role, input.department, await hashPassword(password)]);
+  if (!added) throw new UserError("That email already has an account.");
+  await audit(admin, "added staff", email);
+  return { name: input.name, email, password };
+}
+
 export async function resetPassword(admin: User, userId: number) {
   requireRole(admin, "admin");
   const password = temporaryPassword();

@@ -87,6 +87,12 @@ export async function removeDepartment(_: Result, form: FormData) {
 export async function assignMentor(_: Result, form: FormData) {
   return run(async (user) => { await accounts.assignMentor(user, ids(form, "mentee"), int(form, "mentor")); return { ok: "Mentor assigned." }; });
 }
+export async function addStaff(_: Result, form: FormData) {
+  return run(async (user) => {
+    const made = await accounts.addStaff(user, { name: text(form, "name"), email: text(form, "email"), role: text(form, "role"), department: int(form, "department") || 0 });
+    return { ok: "Staff account created.", credentials: [made] };
+  });
+}
 export async function resetPassword(_: Result, form: FormData) {
   return run(async (user) => {
     const { email, password } = await accounts.resetPassword(user, id(form, "user"));

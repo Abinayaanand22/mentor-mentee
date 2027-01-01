@@ -253,3 +253,11 @@ test("mentor reports: day attendance, exam marks with absentees, advice, and no 
   const id = await imports.uploadImport(admin, "students", "s.csv", csv("roll_no,name,batch\n811000000001,No Email,CSE 2023"));
   assert.equal((await imports.openImport(admin, id)).rows[0].data.email, "811000000001@student.local");
 });
+
+test("the admin can create one staff login, and only the admin", async () => {
+  const department = mentorA.department_id!;
+  const made = await accounts.addStaff(admin, { name: "New Staff", email: "New.Staff@c.edu", role: "mentor", department });
+  assert.equal((await accounts.signIn(made.email, made.password)).length > 10, true);
+  await assert.rejects(accounts.addStaff(admin, { name: "Again", email: made.email, role: "mentor", department }), /already has an account/);
+  await hidden(accounts.addStaff(mentorA, { name: "X", email: "x@c.edu", role: "mentor", department }));
+});

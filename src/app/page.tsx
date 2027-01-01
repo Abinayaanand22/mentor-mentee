@@ -7,7 +7,7 @@ import { draftsWaiting } from "@/lib/documents";
 import { needsAttention } from "@/lib/flags";
 import { mentorActions } from "@/lib/mentees";
 import { requireUser } from "@/lib/session";
-import { addBatch, addDepartment, advanceBatch, assignMentor, removeBatch, removeDepartment, resetPassword, setActionDone, setActive, startRemark } from "./actions";
+import { addBatch, addDepartment, addStaff, advanceBatch, assignMentor, removeBatch, removeDepartment, resetPassword, setActionDone, setActive, startRemark } from "./actions";
 import { MenteeFile } from "./mentees/[id]/file";
 
 export default async function Home({ searchParams }: { searchParams: Promise<{ year?: string; q?: string }> }) {
@@ -97,6 +97,16 @@ async function Admin({ user, q }: { user: User; q: string }) {
   return (
     <Page user={user} title="People" lead={<>Add staff, students, attendance and marks from Excel on the <Link href="/admin/import">Import</Link> page.</>}>
       <section><form className="row"><input name="q" defaultValue={q} placeholder="Find by name, email, roll number or batch" aria-label="Find people" style={{ flex: 1 }} /><button className="quiet">Find</button></form></section>
+      <section>
+        <h2>Add a staff member</h2>
+        <p className="muted">Each staff member gets their own sign-in and sees only their own mentees. Then assign students to them below.</p>
+        {departments.length ? <ActionForm action={addStaff} clear><div className="grid">
+          <Field label="Name"><input name="name" required /></Field>
+          <Field label="Email"><input name="email" type="email" required /></Field>
+          <Field label="Role"><select name="role"><option value="mentor">Mentor</option><option value="hod">Head of department</option></select></Field>
+          <Field label="Department"><select name="department">{departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></Field>
+        </div><button>Create staff login</button></ActionForm> : <Empty>Add a department first.</Empty>}
+      </section>
       <section>
         <h2>Assign mentors</h2>
         {students.length ? <ActionForm action={assignMentor} clear>
