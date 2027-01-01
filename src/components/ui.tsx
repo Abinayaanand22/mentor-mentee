@@ -4,6 +4,8 @@ import type { User } from "@/lib/access";
 import { signOut } from "@/app/actions";
 
 export const college = () => process.env.COLLEGE_NAME || "Mentor-Mentee Portal";
+/** The trust or group the college belongs to, shown above its name when set. */
+export const collegeGroup = () => process.env.COLLEGE_GROUP || "";
 const LOW = () => Number(process.env.LOW_ATTENDANCE) || 75;
 
 export const showDate = (value: string | Date | null) => {

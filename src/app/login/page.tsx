@@ -1,5 +1,5 @@
 import { ActionForm } from "@/components/ActionForm";
-import { college, Field } from "@/components/ui";
+import { college, collegeGroup, Field } from "@/components/ui";
 import { signIn } from "../actions";
 
 export const dynamic = "force-dynamic";
@@ -7,8 +7,11 @@ export const dynamic = "force-dynamic";
 export default function Login() {
   return (
     <main className="enter">
-      <h1>{college()}</h1>
-      <p className="lead">Sign in to the mentor-mentee portal.</p>
+      <div className="banner">
+        {collegeGroup() && <p>{collegeGroup()}</p>}
+        <h1>{college()}</h1>
+        <p>Mentor-Mentee Portal</p>
+      </div>
       <section><ActionForm action={signIn}>
         <Field label="Email"><input name="email" type="email" autoComplete="username" required /></Field>
         <Field label="Password"><input name="password" type="password" autoComplete="current-password" required /></Field>
